@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractTarToDirMasksFileTypeBits(t *testing.T) {
@@ -23,9 +25,7 @@ func TestExtractTarToDirMasksFileTypeBits(t *testing.T) {
 	if _, err := w.Write([]byte(contents)); err != nil {
 		t.Fatalf("write tar contents: %v", err)
 	}
-	if err := w.Close(); err != nil {
-		t.Fatalf("close tar writer: %v", err)
-	}
+	require.NoError(t, w.Close(), "close tar writer")
 
 	destDir := t.TempDir()
 	if err := extractTarToDir(bytes.NewReader(archive.Bytes()), destDir); err != nil {
@@ -36,7 +36,5 @@ func TestExtractTarToDirMasksFileTypeBits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read extracted file: %v", err)
 	}
-	if string(got) != contents {
-		t.Fatalf("extracted contents = %q, want %q", got, contents)
-	}
+	require.Equal(t, contents, string(got))
 }
