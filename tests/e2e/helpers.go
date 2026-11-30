@@ -48,11 +48,17 @@ var (
 )
 
 func deployArgsFromEnv() []string {
+	// Adding crsIssueRetries here because for some reason it sometimes takes
+	// a really long time until Central's endpoint is happy and accepts
+	// CRS issue requests.
+	// Needs to be debugged separately, why it is taking so long.
+	args := []string{"--set=securedCluster.crsIssueRetries=30"}
 	profile := os.Getenv("ROXIE_RESOURCE_PROFILE")
 	if profile == "" {
 		profile = "small"
 	}
-	return []string{"--resources=" + profile}
+	args = append(args, "--resources="+profile)
+	return args
 }
 
 func teardownCommandArgs(args ...string) []string {
