@@ -867,17 +867,27 @@ func (d *Deployer) PrintCentralDeploymentSummary() {
 	log.Info("")
 }
 
+type deploymentProgress struct {
+	desired   int
+	ready     int
+	available int
+}
+
 // checkDeploymentProgressInNamespace checks for deployment state changes in a specific namespace and reports them.
 // Returns true, if relevant state changes have been observed, false otherwise.
-func (d *Deployer) checkDeploymentProgressInNamespace(ctx context.Context, namespace string, seenDeployments map[string]string) (bool, error) {
+func (d *Deployer) checkDeploymentProgressInNamespace(ctx context.Context, namespace string, seenDeployments map[string]deploymentProgress) (bool, error) {
 	result, err := k8s.RunKubectl(ctx, k8s.KubectlOptions{
-		Args: []string{"get", "deployments", "-n", namespace, "-o", "jsonpath={range .items[*]}{.metadata.name}{'|'}{.status.replicas}{'|'}{.status.readyReplicas}{'|'}{.status.availableReplicas}{'\\n'}{end}"},
+		Args: []string{"get", "deployments", "-n", namespace, "-o", "jsonpath={range .items[*]}{.metadata.name}{'|'}{.spec.replicas}{'|'}{.status.readyReplicas}{'|'}{.status.availableReplicas}{'\\n'}{end}"},
 	})
 	if err != nil {
 		return false, fmt.Errorf("retrieving deployment information: %w", err)
 	}
 
-	lines := strings.Split(strings.TrimSpace(result.Stdout), "\n")
+	return reportDeploymentProgress(result.Stdout, seenDeployments)
+}
+
+func reportDeploymentProgress(output string, seenDeployments map[string]deploymentProgress) (bool, error) {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
 	updated := false
 	for _, line := range lines {
 		if line == "" {
@@ -885,37 +895,53 @@ func (d *Deployer) checkDeploymentProgressInNamespace(ctx context.Context, names
 		}
 
 		parts := strings.Split(line, "|")
-		if len(parts) < 4 {
+		if len(parts) < 4 || parts[0] == "" {
 			continue
 		}
 
 		name := parts[0]
-		replicas := parts[1]
-		ready := parts[2]
-		available := parts[3]
-
-		// Create state key
-		stateKey := fmt.Sprintf("%s:%s:%s:%s", name, replicas, ready, available)
+		desired, err := parseReplicaCount(parts[1], 1)
+		if err != nil {
+			return updated, fmt.Errorf("parsing desired replicas for deployment %s: %w", name, err)
+		}
+		ready, err := parseReplicaCount(parts[2], 0)
+		if err != nil {
+			return updated, fmt.Errorf("parsing ready replicas for deployment %s: %w", name, err)
+		}
+		available, err := parseReplicaCount(parts[3], 0)
+		if err != nil {
+			return updated, fmt.Errorf("parsing available replicas for deployment %s: %w", name, err)
+		}
+		state := deploymentProgress{desired: desired, ready: ready, available: available}
 
 		// Check if this is a new deployment or state change
 		if prevState, exists := seenDeployments[name]; !exists {
 			// New deployment detected
-			log.Dimf("  → Deployment '%s' created (%s/%s replicas ready)", name, ready, replicas)
-			seenDeployments[name] = stateKey
+			log.Dimf("  → Deployment '%s' created (%d/%d replicas ready)", name, ready, desired)
+			seenDeployments[name] = state
 			updated = true
-		} else if prevState != stateKey {
+		} else if prevState != state {
 			// State changed
-			if available != "" && available != "0" && available == replicas {
-				log.Dimf("  ✓ Deployment '%s' is available (%s/%s replicas)", name, available, replicas)
-			} else if ready != prevState[len(name)+1:] {
-				log.Dimf("  ⋯ Deployment '%s' progressing (%s/%s replicas ready)", name, ready, replicas)
+			if desired > 0 && available >= desired {
+				log.Dimf("  ✓ Deployment '%s' is available (%d/%d replicas)", name, desired, desired)
+			} else if ready != prevState.ready || desired != prevState.desired {
+				log.Dimf("  ⋯ Deployment '%s' progressing (%d/%d replicas ready)", name, ready, desired)
 			}
-			seenDeployments[name] = stateKey
+			seenDeployments[name] = state
 			updated = true
 		}
 	}
 
 	return updated, nil
+}
+
+func parseReplicaCount(value string, defaultValue int) (int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return defaultValue, nil
+	}
+
+	return strconv.Atoi(value)
 }
 
 // checkPodProgressInNamespace checks for pod state changes in a specific namespace and reports them.
