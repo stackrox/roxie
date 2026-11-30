@@ -217,7 +217,7 @@ func extractTarToDir(r io.Reader, destDir string) error {
 				return err
 			}
 		case tar.TypeReg:
-			outFile, err := root.OpenFile(entryName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode))
+			outFile, err := root.OpenFile(entryName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode)&os.ModePerm)
 			if err != nil {
 				return fmt.Errorf("failed to create file %s: %w", entryName, err)
 			}
