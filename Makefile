@@ -20,7 +20,7 @@ BINARY := $(BUILD_DIR)/$(BINARY_NAME)
 INSTALLED_BINARY := $(GOPATH)/bin/$(BINARY_NAME)
 
 # Platforms supported by build-<os>-<arch>.
-SUPPORTED_PLATFORMS := linux-amd64 linux-arm64 linux-s390x darwin-amd64 darwin-arm64
+SUPPORTED_PLATFORMS := linux-amd64 linux-arm64 linux-s390x linux-ppc64le darwin-amd64 darwin-arm64
 
 # Convention is that the git tags are of the form
 #      v<major>.<minor>.<patch>-<build-number>-<commit-hash>[-dirty]
