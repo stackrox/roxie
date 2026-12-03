@@ -46,6 +46,9 @@ jobs:
           # Linux s390x
           GOOS=linux GOARCH=s390x go build -ldflags "${LDFLAGS}" -o roxie-linux-s390x ./cmd
 
+          # Linux ppc64le
+          GOOS=linux GOARCH=ppc64le go build -ldflags "${LDFLAGS}" -o roxie-linux-ppc64le ./cmd
+
           # macOS amd64
           GOOS=darwin GOARCH=amd64 go build -ldflags "${LDFLAGS}" -o roxie-darwin-amd64 ./cmd
 
@@ -66,6 +69,7 @@ jobs:
             roxie-linux-amd64
             roxie-linux-arm64
             roxie-linux-s390x
+            roxie-linux-ppc64le
             roxie-darwin-amd64
             roxie-darwin-arm64
             checksums.txt
