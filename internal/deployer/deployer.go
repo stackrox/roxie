@@ -58,6 +58,7 @@ type Deployer struct {
 	centralPassword        string
 	roxCACertFile          string
 	tempDir                string
+	envrcWritten           bool
 	portForward            *portforward.Manager
 	portForwardPID         int
 	useOperatorPullSecrets bool
@@ -290,12 +291,17 @@ func New() (*Deployer, error) {
 
 // Cleanup cleans up any temporary resources created by the deployer, such as temporary files.
 func (d *Deployer) Cleanup() {
-	if d.tempDir != "" && !d.config.Roxie.EnvrcSet() {
-		// In the case of envrc file usage, we need to keep temporary files around after deployment.
-		// (It contains CA certificates, for example.)
-		if err := os.RemoveAll(d.tempDir); err != nil {
-			log.Warningf("Deployer Cleanup failed to remove %q: %v", d.tempDir, err)
-		}
+	if d.envrcWritten {
+		// The envrc may reference temporary files, such as CA certificates.
+		return
+	}
+
+	if d.tempDir == "" {
+		return
+	}
+
+	if err := os.RemoveAll(d.tempDir); err != nil {
+		log.Warningf("Deployer Cleanup failed to remove %q: %v", d.tempDir, err)
 	}
 }
 
@@ -864,7 +870,7 @@ func (d *Deployer) cleanupTempDir(path string, description string) {
 	}
 }
 
-func (d *Deployer) writeEnvrcFile(ctx context.Context, filename string) error {
+func (d *Deployer) writeEnvrcFile(_ context.Context, filename string) error {
 	var content strings.Builder
 	for name, val := range roxieenv.AssembleRoxieEnvironment(d.GetCentralDeploymentInfo()).Export() {
 		fmt.Fprintf(&content, "export %s=%s\n", name, helpers.ShellQuote(val))
@@ -878,6 +884,7 @@ func (d *Deployer) writeEnvrcFile(ctx context.Context, filename string) error {
 		return fmt.Errorf("failed to write envrc file: %w", err)
 	}
 
+	d.envrcWritten = true
 	log.Successf("✓ Environment variables written to %s", filename)
 	return nil
 }
