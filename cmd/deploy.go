@@ -237,7 +237,11 @@ this flag can be used to tell roxie how to pre-load images for the current clust
 }
 
 // canSkipMainImageTagLookup reports whether no requested deployment behavior needs the main tag.
-func canSkipMainImageTagLookup(components component.Component, config deployer.Config) bool {
+func canSkipMainImageTagLookup(
+	components component.Component,
+	config deployer.Config,
+	customImagePreloaderConfigured bool,
+) bool {
 	if !config.Operator.SkipDeploymentEnabled() {
 		return false
 	}
@@ -247,7 +251,10 @@ func canSkipMainImageTagLookup(components component.Component, config deployer.C
 	if components.IncludesSensor() && !config.SecuredCluster.EarlyReadinessEnabled() && config.SecuredClusterVersion() == "" {
 		return false
 	}
-	if config.Roxie.ClusterType.IsLocal() && !config.Roxie.KonfluxImagesEnabled() &&
+	hasLocalImagePreloader := customImagePreloaderConfigured ||
+		config.Roxie.ClusterType == types.ClusterTypeKind ||
+		config.Roxie.ClusterType == types.ClusterTypeMinikube
+	if config.Roxie.ClusterType.IsLocal() && hasLocalImagePreloader && !config.Roxie.KonfluxImagesEnabled() &&
 		(config.CentralVersion() == "" || config.SecuredClusterVersion() == "") {
 		return false
 	}
@@ -300,7 +307,7 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 
 	if deploySettings.Roxie.Version != "" {
 		log.Dimf("Using main image tag %s", deploySettings.Roxie.Version)
-	} else if canSkipMainImageTagLookup(components, deploySettings) {
+	} else if canSkipMainImageTagLookup(components, deploySettings, imagePreLoadCommand != "") {
 		log.Dim("Skipping main image tag lookup because operator deployment is disabled")
 	} else {
 		mainImageTag, err := helpers.LookupMainImageTag(ctx, deploySettings.Roxie.ImageRegistry)
@@ -496,7 +503,6 @@ func retrieveClusterConfigForComponents(
 }
 
 func configureConfig(components component.Component, deploySettings *deployer.Config) error {
-	ensureClusterType(deploySettings, env.GetAutoDetectedClusterType)
 	clusterType := deploySettings.Roxie.ClusterType
 	centralDeployLocally := components.IncludesCentral() && clusterType.IsLocal()
 	sensorDeployLocally := components.IncludesSensor() && clusterType.IsLocal()

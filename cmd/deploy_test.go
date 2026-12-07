@@ -385,10 +385,11 @@ func TestApplySecuredClusterDefaultsAddsStackroxImagePullSecret(t *testing.T) {
 
 func TestCanSkipMainImageTagLookup(t *testing.T) {
 	tests := []struct {
-		name       string
-		components component.Component
-		configure  func(*deployer.Config)
-		want       bool
+		name                           string
+		components                     component.Component
+		configure                      func(*deployer.Config)
+		customImagePreloaderConfigured bool
+		want                           bool
 	}{
 		{
 			name:       "skip when operator is disabled and no other consumer needs the tag",
@@ -431,6 +432,43 @@ func TestCanSkipMainImageTagLookup(t *testing.T) {
 			want: false,
 		},
 		{
+			name:       "keep tag for Minikube image preloading",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeMinikube
+			},
+			want: false,
+		},
+		{
+			name:       "skip lookup for K3s without a custom image preloader",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeK3s
+			},
+			want: true,
+		},
+		{
+			name:       "skip lookup for CRC without a custom image preloader",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeCRC
+			},
+			want: true,
+		},
+		{
+			name:       "keep tag for custom image preloading on K3s",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeK3s
+			},
+			customImagePreloaderConfigured: true,
+			want:                           false,
+		},
+		{
 			name:       "skip local image preload when all operator versions are configured",
 			components: component.Central,
 			configure: func(config *deployer.Config) {
@@ -448,7 +486,11 @@ func TestCanSkipMainImageTagLookup(t *testing.T) {
 			if tt.configure != nil {
 				tt.configure(&config)
 			}
-			assert.Equal(t, tt.want, canSkipMainImageTagLookup(tt.components, config))
+			assert.Equal(t, tt.want, canSkipMainImageTagLookup(
+				tt.components,
+				config,
+				tt.customImagePreloaderConfigured,
+			))
 		})
 	}
 }
@@ -460,7 +502,7 @@ func TestCanSkipMainImageTagLookupWithAutoDetectedLocalCluster(t *testing.T) {
 		return types.ClusterTypeKind
 	})
 
-	assert.False(t, canSkipMainImageTagLookup(component.Central, config))
+	assert.False(t, canSkipMainImageTagLookup(component.Central, config, false))
 }
 
 // TestNewDeployCmd_ConfigMergePreservesEnvVars verifies that spec.customize.envVars
