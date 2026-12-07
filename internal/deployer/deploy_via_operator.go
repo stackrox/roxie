@@ -373,11 +373,11 @@ func getCentralResourcesOperator(resourcesProfile types.ResourceProfile) map[str
 				"centralWorker": map[string]any{
 					"resources": map[string]any{
 						"requests": map[string]any{"cpu": "10m", "memory": "128Mi"},
-						"limits":   map[string]any{"memory": "128Mi"},
 					},
 				},
 				// Only replace args: retain the image entrypoint and standard config file.
 				// Optional because external-DB deployments have no central-db Deployment.
+				// TODO(ROX-39457): These four memory arguments override matching settings in spec.central.db.configOverride.
 				"overlays": []any{
 					map[string]any{
 						"apiVersion": "apps/v1",
