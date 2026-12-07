@@ -357,6 +357,8 @@ func TestApplySecuredClusterDefaultsDeduplicatesImagePullSecrets(t *testing.T) {
 		Spec: map[string]any{
 			"imagePullSecrets": []any{
 				map[string]any{"name": "custom"},
+				map[string]any{"name": "custom"},
+				map[string]any{"name": "another-custom"},
 				map[string]any{"name": "stackrox"},
 				map[string]any{"name": "stackrox"},
 			},
@@ -368,8 +370,17 @@ func TestApplySecuredClusterDefaultsDeduplicatesImagePullSecrets(t *testing.T) {
 
 	assert.Equal(t, []any{
 		map[string]any{"name": "custom"},
+		map[string]any{"name": "another-custom"},
 		map[string]any{"name": "stackrox"},
 	}, config.Spec["imagePullSecrets"])
+}
+
+func TestApplySecuredClusterDefaultsAddsStackroxImagePullSecret(t *testing.T) {
+	config := deployer.SecuredClusterConfig{Spec: map[string]any{}}
+
+	require.NoError(t, applySecuredClusterDefaults(&config))
+
+	assert.Equal(t, []any{map[string]any{"name": "stackrox"}}, config.Spec["imagePullSecrets"])
 }
 
 // TestNewDeployCmd_ConfigMergePreservesEnvVars verifies that spec.customize.envVars
