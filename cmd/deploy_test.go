@@ -357,10 +357,10 @@ func TestApplySecuredClusterDefaultsDeduplicatesImagePullSecrets(t *testing.T) {
 		Spec: map[string]any{
 			"imagePullSecrets": []any{
 				map[string]any{"name": "custom"},
-				map[string]any{"name": "custom"},
 				map[string]any{"name": "another-custom"},
 				map[string]any{"name": "stackrox"},
 				map[string]any{"name": "stackrox"},
+				map[string]any{"name": "custom"},
 			},
 		},
 	}
