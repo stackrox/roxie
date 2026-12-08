@@ -618,14 +618,46 @@ func applySecuredClusterDefaults(config *deployer.SecuredClusterConfig) error {
 	if config.Spec == nil {
 		config.Spec = make(map[string]any)
 	}
-	return mergo.Merge(&config.Spec, &map[string]any{
+	if err := mergo.Merge(&config.Spec, &map[string]any{
 		"clusterName": generateClusterName(),
 		"imagePullSecrets": []any{
 			map[string]any{
 				"name": "stackrox",
 			},
 		},
-	}, mergo.WithAppendSlice)
+	}, mergo.WithAppendSlice); err != nil {
+		return err
+	}
+	return deduplicateImagePullSecrets(config.Spec)
+}
+
+// deduplicateImagePullSecrets keeps the first entry for each named secret.
+func deduplicateImagePullSecrets(spec map[string]any) error {
+	var pullSecrets []any
+	if value, found := spec["imagePullSecrets"]; found {
+		var ok bool
+		pullSecrets, ok = value.([]any)
+		if !ok {
+			return fmt.Errorf("expected imagePullSecrets to be a list, got %T", value)
+		}
+	}
+
+	deduplicated := make([]any, 0, len(pullSecrets))
+	seenNames := make(map[string]struct{}, len(pullSecrets))
+	for _, pullSecret := range pullSecrets {
+		secret, ok := pullSecret.(map[string]any)
+		if ok {
+			if name, ok := secret["name"].(string); ok && name != "" {
+				if _, found := seenNames[name]; found {
+					continue
+				}
+				seenNames[name] = struct{}{}
+			}
+		}
+		deduplicated = append(deduplicated, pullSecret)
+	}
+	spec["imagePullSecrets"] = deduplicated
+	return nil
 }
 
 func generateClusterName() string {
