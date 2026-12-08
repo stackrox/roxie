@@ -242,6 +242,7 @@ func canSkipMainImageTagLookup(
 	config deployer.Config,
 	customImagePreloaderConfigured bool,
 ) bool {
+	// TODO(#377): Replace these hand-maintained conditions with lazy, cached main image tag resolution.
 	if !config.Operator.SkipDeploymentEnabled() {
 		return false
 	}
