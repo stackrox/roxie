@@ -28,9 +28,37 @@ func TestDeployBothSimple(t *testing.T) {
 	envrcPath := envrcFile.Name()
 	envrcFile.Close()
 
+	// On OpenShift, deploy Central through route exposure: the mode CI
+	// clusters of the stackrox deployments use, so keep it covered here.
+	clusterType, err := detectClusterType()
+	require.NoError(t, err, "Failed to detect cluster type")
+	routeExposure := clusterType.IsOpenShift()
+	var exposureArgs []string
+	if routeExposure {
+		exposureArgs = []string{"--exposure=route"}
+	}
+
 	t.Log("=== Deploying both components together ===")
 	args := append([]string{roxieBinary, "deploy", "--early-readiness", "both", "--envrc", envrcPath}, commonDeployArgs...)
+	args = append(args, exposureArgs...)
 	runCommand(t, deployTimeout*2, nil, args...)
+
+	if routeExposure {
+		t.Log("Verifying Central is exposed via the admitted route")
+		env := loadEnvrcFile(t, envrcPath)
+		endpoint, ok := env["API_ENDPOINT"]
+		require.True(t, ok, "API_ENDPOINT not set in envrc")
+
+		routeHost := runKubectlOutput(t, "get", "route", "central", "-n", centralNamespace,
+			"-o", "jsonpath={.spec.host}")
+		require.NotEmpty(t, routeHost, "Route central has no host")
+		require.Equal(t, routeHost+":443", endpoint,
+			"Central endpoint must be the route host")
+
+		admitted := runKubectlOutput(t, "get", "route", "central", "-n", centralNamespace,
+			"-o", `jsonpath={.status.ingress[?(@.host=="`+routeHost+`")].conditions[?(@.type=="Admitted")].status}`)
+		require.Equal(t, "True", admitted, "Route central must be admitted for host %s", routeHost)
+	}
 
 	// Verify namespaces exist and have managed-by labels
 	t.Log("Verifying namespace: acs-central")
