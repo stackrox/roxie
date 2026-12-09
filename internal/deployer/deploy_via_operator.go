@@ -733,18 +733,21 @@ func fetchRouteStatus(ctx context.Context, namespace, routeName string) (host st
 	return host, admitted, nil
 }
 
-// routeAdmittedFor reports the Route's host and whether an ingress entry for
-// that host carries an Admitted=True condition.
+// routeAdmittedFor reports the Route's host and whether the first ingress
+// entry for that host carries an Admitted=True condition. The first matching
+// entry is authoritative: a second router entry admitting the host does not
+// rescue a first one that rejects it.
 func routeAdmittedFor(route routeStatus) (string, bool) {
 	for _, ingress := range route.Status.Ingress {
 		if ingress.Host != route.Spec.Host {
 			continue
 		}
 		for _, condition := range ingress.Conditions {
-			if condition.Type == "Admitted" && condition.Status == "True" {
-				return route.Spec.Host, true
+			if condition.Type == "Admitted" {
+				return route.Spec.Host, condition.Status == "True"
 			}
 		}
+		return route.Spec.Host, false
 	}
 	return route.Spec.Host, false
 }
@@ -917,6 +920,8 @@ func (d *Deployer) configureCentralEndpoint(ctx context.Context) error {
 		}
 		d.centralEndpoint = endpoint
 	} else if exposure == types.ExposureRoute {
+		// Same wait budget as the LoadBalancer case: route admission is at
+		// least as fast to observe as a LoadBalancer address.
 		endpoint, err := d.waitForRoute(ctx, d.config.Central.Namespace, "central", loadBalancerWaitTime)
 		if err != nil {
 			return fmt.Errorf("failed to get Route endpoint: %w", err)
