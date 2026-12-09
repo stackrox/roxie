@@ -236,6 +236,42 @@ this flag can be used to tell roxie how to pre-load images for the current clust
 	return cmd
 }
 
+// canSkipMainImageTagLookup reports whether no requested deployment behavior needs the main tag.
+func canSkipMainImageTagLookup(
+	components component.Component,
+	config deployer.Config,
+	customImagePreloaderConfigured bool,
+) bool {
+	// TODO(#377): Replace these hand-maintained conditions with lazy, cached main image tag resolution.
+	if !config.Operator.SkipDeploymentEnabled() {
+		return false
+	}
+	if components.IncludesCentral() && !config.Central.EarlyReadinessEnabled() && config.CentralVersion() == "" {
+		return false
+	}
+	if components.IncludesSensor() && !config.SecuredCluster.EarlyReadinessEnabled() && config.SecuredClusterVersion() == "" {
+		return false
+	}
+	hasLocalImagePreloader := customImagePreloaderConfigured ||
+		config.Roxie.ClusterType == types.ClusterTypeKind ||
+		config.Roxie.ClusterType == types.ClusterTypeMinikube
+	if config.Roxie.ClusterType.IsLocal() && hasLocalImagePreloader && !config.Roxie.KonfluxImagesEnabled() &&
+		(config.CentralVersion() == "" || config.SecuredClusterVersion() == "") {
+		return false
+	}
+	return true
+}
+
+func ensureClusterType(config *deployer.Config, detect func() types.ClusterType) {
+	if config.Roxie.ClusterType != "" {
+		return
+	}
+
+	clusterType := detect()
+	log.Dimf("Detected cluster type: %v", clusterType)
+	config.Roxie.ClusterType = clusterType
+}
+
 func runDeploy(cmd *cobra.Command, args []string) error {
 	if !dryRun {
 		if err := env.Initialize(); err != nil {
@@ -265,12 +301,15 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	ensureClusterType(&deploySettings, env.GetAutoDetectedClusterType)
 
 	ctx, cancel := context.WithTimeout(context.Background(), computeDeployContextTimeout(components, deploySettings))
 	defer cancel()
 
 	if deploySettings.Roxie.Version != "" {
 		log.Dimf("Using main image tag %s", deploySettings.Roxie.Version)
+	} else if canSkipMainImageTagLookup(components, deploySettings, imagePreLoadCommand != "") {
+		log.Dim("Skipping main image tag lookup because operator deployment is disabled")
 	} else {
 		mainImageTag, err := helpers.LookupMainImageTag(ctx, deploySettings.Roxie.ImageRegistry)
 		if err != nil {
@@ -465,11 +504,6 @@ func retrieveClusterConfigForComponents(
 }
 
 func configureConfig(components component.Component, deploySettings *deployer.Config) error {
-	if deploySettings.Roxie.ClusterType == "" {
-		clusterType := env.GetAutoDetectedClusterType()
-		log.Dimf("Detected cluster type: %v", clusterType)
-		deploySettings.Roxie.ClusterType = clusterType
-	}
 	clusterType := deploySettings.Roxie.ClusterType
 	centralDeployLocally := components.IncludesCentral() && clusterType.IsLocal()
 	sensorDeployLocally := components.IncludesSensor() && clusterType.IsLocal()
@@ -618,14 +652,46 @@ func applySecuredClusterDefaults(config *deployer.SecuredClusterConfig) error {
 	if config.Spec == nil {
 		config.Spec = make(map[string]any)
 	}
-	return mergo.Merge(&config.Spec, &map[string]any{
+	if err := mergo.Merge(&config.Spec, &map[string]any{
 		"clusterName": generateClusterName(),
 		"imagePullSecrets": []any{
 			map[string]any{
 				"name": "stackrox",
 			},
 		},
-	}, mergo.WithAppendSlice)
+	}, mergo.WithAppendSlice); err != nil {
+		return err
+	}
+	return deduplicateImagePullSecrets(config.Spec)
+}
+
+// deduplicateImagePullSecrets keeps the first entry for each named secret.
+func deduplicateImagePullSecrets(spec map[string]any) error {
+	var pullSecrets []any
+	if value, found := spec["imagePullSecrets"]; found {
+		var ok bool
+		pullSecrets, ok = value.([]any)
+		if !ok {
+			return fmt.Errorf("expected imagePullSecrets to be a list, got %T", value)
+		}
+	}
+
+	deduplicated := make([]any, 0, len(pullSecrets))
+	seenNames := make(map[string]struct{}, len(pullSecrets))
+	for _, pullSecret := range pullSecrets {
+		secret, ok := pullSecret.(map[string]any)
+		if ok {
+			if name, ok := secret["name"].(string); ok && name != "" {
+				if _, found := seenNames[name]; found {
+					continue
+				}
+				seenNames[name] = struct{}{}
+			}
+		}
+		deduplicated = append(deduplicated, pullSecret)
+	}
+	spec["imagePullSecrets"] = deduplicated
+	return nil
 }
 
 func generateClusterName() string {
