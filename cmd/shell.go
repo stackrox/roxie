@@ -109,14 +109,14 @@ func runShell(args []string) error {
 	if config.Central.PortForwardingEnabled() {
 		portForwarder := portforward.New(k8s.GetKubectl())
 		if evalMode {
-			endpoint, pid, err := portForwarder.StartDetached(config.Central.Namespace, "central", 443, 8443)
+			endpoint, pid, err := portForwarder.StartDetached(centralDeploymentInfo.Namespace, "central", 443, 8443)
 			if err != nil {
 				return fmt.Errorf("failed to start port-forward: %w", err)
 			}
 			centralDeploymentInfo.Endpoint = endpoint
 			portForwardPID = pid
 		} else {
-			endpoint, err := portForwarder.Start(config.Central.Namespace, "central", 443, 8443)
+			endpoint, err := portForwarder.Start(centralDeploymentInfo.Namespace, "central", 443, 8443)
 			if err != nil {
 				return fmt.Errorf("failed to start port-forward: %w", err)
 			}

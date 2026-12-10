@@ -3,6 +3,7 @@ package types
 // CentralDeploymentInfo holds the state of a Central deployment.
 type CentralDeploymentInfo struct {
 	Endpoint    string
+	Namespace   string // Namespace in which Central is deployed.
 	Username    string
 	Password    string
 	KubeContext string

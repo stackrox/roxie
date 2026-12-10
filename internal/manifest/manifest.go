@@ -206,6 +206,7 @@ func ManifestToCentralDeploymentInfo(ctx context.Context, tempDir string, m *Rox
 	}
 
 	return types.CentralDeploymentInfo{
+		Namespace:   namespace,
 		Endpoint:    roxieEnv.RoxEndpoint,
 		Username:    roxieEnv.RoxUsername,
 		Password:    roxieEnv.RoxAdminPassword,
