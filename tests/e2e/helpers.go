@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -214,6 +215,24 @@ func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args
 		t.Fatalf("Command failed: %v", err)
 	}
 	t.Log("Command completed successfully")
+}
+
+// waitForPortFree asserts that the given local endpoint (host:port) becomes bindable,
+// i.e. that the process which was listening on it (e.g. a port-forward) is gone.
+//
+// We can't use kill(pid, 0) because CI containers often lack a proper init to reap
+// zombies, causing the check to pass for dead processes. Binding to the
+// port works because even zombies release their file descriptors.
+func waitForPortFree(t *testing.T, endpoint string) {
+	t.Helper()
+	assert.Eventually(t, func() bool {
+		ln, err := net.Listen("tcp", endpoint)
+		if err != nil {
+			return false
+		}
+		ln.Close()
+		return true
+	}, 10*time.Second, 200*time.Millisecond, "Port %s should be free", endpoint)
 }
 
 // testWriter writes to both test log and a buffer

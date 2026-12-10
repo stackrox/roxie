@@ -4,15 +4,12 @@
 package e2e
 
 import (
-	"net"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -83,15 +80,5 @@ func TestDetachedPortForwarding(t *testing.T) {
 	t.Log("=== Cleaning up ===")
 	runCommand(t, teardownTimeout, env, teardownCommandArgs("central")...)
 
-	// We can't use kill(pid, 0) because CI containers often lack a proper init to reap
-	// zombies, causing the check to pass for dead processes. Binding to the
-	// port works because even zombies release their file descriptors.
-	assert.Eventually(t, func() bool {
-		ln, err := net.Listen("tcp", endpoint)
-		if err != nil {
-			return false
-		}
-		ln.Close()
-		return true
-	}, 10*time.Second, 200*time.Millisecond, "Port-forward port %s should be free after teardown", endpoint)
+	waitForPortFree(t, endpoint)
 }
