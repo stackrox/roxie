@@ -184,6 +184,14 @@ func requireKubeContext() (string, error) {
 
 func runCommandPrefixed(t *testing.T, prefix string, timeout time.Duration, env map[string]string, args ...string) error {
 	t.Helper()
+	_, err := runCommandPrefixedWithOutput(t, prefix, timeout, env, args...)
+	return err
+}
+
+// runCommandPrefixedWithOutput is like runCommandPrefixed, but additionally returns the
+// command's stdout.
+func runCommandPrefixedWithOutput(t *testing.T, prefix string, timeout time.Duration, env map[string]string, args ...string) (string, error) {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -205,7 +213,8 @@ func runCommandPrefixed(t *testing.T, prefix string, timeout time.Duration, env 
 
 	t.Logf("Running: %s", strings.Join(args, " "))
 
-	return cmd.Run()
+	err := cmd.Run()
+	return stdout.String(), err
 }
 
 func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args ...string) {
@@ -215,6 +224,17 @@ func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args
 		t.Fatalf("Command failed: %v", err)
 	}
 	t.Log("Command completed successfully")
+}
+
+// runCommandWithOutput runs the given command, fails the test if it fails and returns its stdout.
+func runCommandWithOutput(t *testing.T, timeout time.Duration, env map[string]string, args ...string) string {
+	t.Helper()
+	stdout, err := runCommandPrefixedWithOutput(t, "", timeout, env, args...)
+	if err != nil {
+		t.Fatalf("Command failed: %v", err)
+	}
+	t.Log("Command completed successfully")
+	return stdout
 }
 
 // waitForPortFree asserts that the given local endpoint (host:port) becomes bindable,
