@@ -29,6 +29,8 @@ const (
 //
 //   - Exposure — used by 'roxie shell' to determine the base URL shown in the
 //     subshell banner.
+//   - PortForwarding — used by 'roxie shell' to decide whether to (re-)create a
+//     port-forward to Central.
 //   - HAProxy — used by 'roxie shell' to re-spawn the HAProxy sidecar for local
 //     HTTP access to Central.
 //
@@ -37,6 +39,7 @@ const (
 type RoxieManifest struct {
 	RoxieEnvironment types.RoxieEnvironment `yaml:"roxieEnvironment"`
 	Exposure         *types.Exposure        `yaml:"exposure,omitempty"`
+	PortForwarding   *bool                  `yaml:"portForwarding,omitempty"`
 	HAProxy          deployer.HAProxyConfig `yaml:"haProxy,omitempty"`
 }
 
@@ -46,6 +49,7 @@ func NewManifest(roxieEnv types.RoxieEnvironment, config deployer.Config) RoxieM
 	return RoxieManifest{
 		RoxieEnvironment: roxieEnv,
 		Exposure:         config.Central.Exposure,
+		PortForwarding:   config.Central.PortForwarding,
 		HAProxy:          config.Roxie.HAProxy,
 	}
 }

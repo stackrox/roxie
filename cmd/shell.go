@@ -79,12 +79,13 @@ func runShell(args []string) error {
 	}
 	log.Dim("roxie manifest loaded")
 
-	// Seed the merge pipeline with the fields the manifest persists (HAProxy and
-	// Exposure), so they are overridable by user config and CLI args while still
-	// defaulting to what was deployed.
+	// Seed the merge pipeline with the fields the manifest persists (HAProxy,
+	// Exposure and PortForwarding), so they are overridable by user config and CLI
+	// args while still defaulting to what was deployed.
 	var base deployer.Config
 	base.Roxie.HAProxy = m.HAProxy
 	base.Central.Exposure = m.Exposure
+	base.Central.PortForwarding = m.PortForwarding
 	config, err := assembleConfigForCommand(&base, deploySettingsFromArgs, skipUserConfig)
 	if err != nil {
 		return err

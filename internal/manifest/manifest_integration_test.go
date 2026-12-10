@@ -37,7 +37,8 @@ func TestCreateAndLoadManifest_Integration(t *testing.T) {
 			RoxEndpoint:      "localhost:8443",
 			RoxUsername:      "admin",
 		},
-		Exposure: &exposure,
+		Exposure:       &exposure,
+		PortForwarding: new(true),
 	}
 
 	err := CreateManifestSecretOnCluster(ctx, original)
