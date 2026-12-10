@@ -389,6 +389,15 @@ func dumpOLMResources() {
 	runKubectlDump("describe", "operatorgroups.operators.coreos.com", "-n", operatorSystemNamespace)
 }
 
+// runKubectlOutput runs kubectl with the given args and returns its trimmed
+// stdout, failing the test on error.
+func runKubectlOutput(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("kubectl", args...).Output()
+	require.NoError(t, err, "kubectl %s", strings.Join(args, " "))
+	return strings.TrimSpace(string(out))
+}
+
 func runKubectlDump(args ...string) {
 	fmt.Fprintf(os.Stderr, "## kubectl %s\n", strings.Join(args, " "))
 	cmd := exec.Command("kubectl", args...)
