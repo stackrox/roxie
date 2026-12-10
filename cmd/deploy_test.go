@@ -223,6 +223,18 @@ central:
 		},
 
 		{
+			name: "config file sets crs issue retries",
+			config: `
+securedCluster:
+  crsIssueRetries: 5
+`,
+			args: []string{"--config", configFilePath},
+			assert: func(t *testing.T, cfg deployer.Config) {
+				assert.Equal(t, uint(5), cfg.SecuredCluster.CRSIssueRetries, "SecuredCluster.CRSIssueRetries mismatch")
+			},
+		},
+
+		{
 			name: "flags can override earlier specified config file",
 			config: `
 central:
@@ -336,6 +348,283 @@ roxie:
 			require.NoError(t, err)
 			require.NoError(t, deployCmd.ParseFlags(tt.args))
 			tt.assert(t, deploySettingsFromArgs)
+		})
+	}
+}
+
+func TestApplySecuredClusterDefaultsDeduplicatesImagePullSecrets(t *testing.T) {
+	config := deployer.SecuredClusterConfig{
+		Spec: map[string]any{
+			"imagePullSecrets": []any{
+				map[string]any{"name": "custom"},
+				map[string]any{"name": "another-custom"},
+				map[string]any{"name": "stackrox"},
+				map[string]any{"name": "stackrox"},
+				map[string]any{"name": "custom"},
+			},
+		},
+	}
+
+	require.NoError(t, applySecuredClusterDefaults(&config))
+	require.NoError(t, applySecuredClusterDefaults(&config))
+
+	assert.Equal(t, []any{
+		map[string]any{"name": "custom"},
+		map[string]any{"name": "another-custom"},
+		map[string]any{"name": "stackrox"},
+	}, config.Spec["imagePullSecrets"])
+}
+
+func TestApplySecuredClusterDefaultsAddsStackroxImagePullSecret(t *testing.T) {
+	config := deployer.SecuredClusterConfig{Spec: map[string]any{}}
+
+	require.NoError(t, applySecuredClusterDefaults(&config))
+
+	assert.Equal(t, []any{map[string]any{"name": "stackrox"}}, config.Spec["imagePullSecrets"])
+}
+
+func TestCanSkipMainImageTagLookup(t *testing.T) {
+	tests := []struct {
+		name                           string
+		components                     component.Component
+		configure                      func(*deployer.Config)
+		customImagePreloaderConfigured bool
+		want                           bool
+	}{
+		{
+			name:       "skip when operator is disabled and no other consumer needs the tag",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+			},
+			want: true,
+		},
+		{
+			name:       "do not skip when operator deployment is enabled",
+			components: component.Central,
+			want:       false,
+		},
+		{
+			name:       "keep tag for central early-readiness validation",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Central.EarlyReadiness = new(false)
+			},
+			want: false,
+		},
+		{
+			name:       "keep tag for secured-cluster early-readiness validation",
+			components: component.SecuredCluster,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.SecuredCluster.EarlyReadiness = new(false)
+			},
+			want: false,
+		},
+		{
+			name:       "keep tag for local image preloading",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeKind
+			},
+			want: false,
+		},
+		{
+			name:       "keep tag for Minikube image preloading",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeMinikube
+			},
+			want: false,
+		},
+		{
+			name:       "skip lookup for K3s without a custom image preloader",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeK3s
+			},
+			want: true,
+		},
+		{
+			name:       "skip lookup for CRC without a custom image preloader",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeCRC
+			},
+			want: true,
+		},
+		{
+			name:       "keep tag for custom image preloading on K3s",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Roxie.ClusterType = types.ClusterTypeK3s
+			},
+			customImagePreloaderConfigured: true,
+			want:                           false,
+		},
+		{
+			name:       "skip local image preload when all operator versions are configured",
+			components: component.Central,
+			configure: func(config *deployer.Config) {
+				config.Operator.SkipDeployment = new(true)
+				config.Operator.Version = imagetag.MainTag("4.10.0")
+				config.Roxie.ClusterType = types.ClusterTypeKind
+			},
+			want: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := deployer.DefaultConfig()
+			if tt.configure != nil {
+				tt.configure(&config)
+			}
+			assert.Equal(t, tt.want, canSkipMainImageTagLookup(
+				tt.components,
+				config,
+				tt.customImagePreloaderConfigured,
+			))
+		})
+	}
+}
+
+func TestCanSkipMainImageTagLookupWithAutoDetectedLocalCluster(t *testing.T) {
+	config := deployer.DefaultConfig()
+	config.Operator.SkipDeployment = new(true)
+	ensureClusterType(&config, func() types.ClusterType {
+		return types.ClusterTypeKind
+	})
+
+	assert.False(t, canSkipMainImageTagLookup(component.Central, config, false))
+}
+
+// TestNewDeployCmd_ConfigMergePreservesEnvVars verifies that spec.customize.envVars
+// from multiple --config files and --set expressions are merged by name rather
+// than silently replaced. Overlapping names should use the last-specified value;
+// non-overlapping names from earlier sources must be preserved.
+func TestNewDeployCmd_ConfigMergePreservesEnvVars(t *testing.T) {
+	firstConfigPath := filepath.Join(t.TempDir(), "first.yaml")
+	secondConfigPath := filepath.Join(t.TempDir(), "second.yaml")
+
+	tests := []struct {
+		name            string
+		firstConfig     string
+		secondConfig    string
+		args            []string
+		expectedEnvVars map[string]string
+	}{
+		{
+			name: "second config preserves first config's non-overlapping envVars",
+			firstConfig: `
+central:
+  spec:
+    customize:
+      envVars:
+        - name: FIRST_ONLY
+          value: "from-first"
+`,
+			secondConfig: `
+central:
+  spec:
+    customize:
+      envVars:
+        - name: SECOND_ONLY
+          value: from-second
+`,
+			args: []string{"--config", firstConfigPath, "--config", secondConfigPath},
+			expectedEnvVars: map[string]string{
+				"FIRST_ONLY":  "from-first",
+				"SECOND_ONLY": "from-second",
+			},
+		},
+		{
+			name: "second config overrides overlapping envVar without losing others",
+			firstConfig: `
+central:
+  spec:
+    customize:
+      envVars:
+        - name: SHARED
+          value: from-first
+        - name: FIRST_ONLY
+          value: keep
+`,
+			secondConfig: `
+central:
+  spec:
+    customize:
+      envVars:
+        - name: SHARED
+          value: from-second
+`,
+			args: []string{"--config", firstConfigPath, "--config", secondConfigPath},
+			expectedEnvVars: map[string]string{
+				"SHARED":     "from-second",
+				"FIRST_ONLY": "keep",
+			},
+		},
+		{
+			name: "set expression preserves config file envVars",
+			firstConfig: `
+central:
+  spec:
+    customize:
+      envVars:
+        - name: FROM_CONFIG
+          value: keep
+`,
+			// The [0] index is strvals syntax for "first element of the array
+			// I'm constructing", not "replace element 0 of the existing array".
+			// strvals builds a standalone [{FROM_SET: also-keep}] which then
+			// gets merged at the struct level — the index is irrelevant to the
+			// merge. Both envVars should survive, merged by name.
+			args: []string{
+				"--config", firstConfigPath,
+				"--set", "central.spec.customize.envVars[0].name=FROM_SET_1,central.spec.customize.envVars[0].value=one",
+				"--set", "central.spec.customize.envVars[0].name=FROM_SET_2,central.spec.customize.envVars[0].value=two",
+			},
+			expectedEnvVars: map[string]string{
+				"FROM_CONFIG": "keep",
+				"FROM_SET_1":  "one",
+				"FROM_SET_2":  "two",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(firstConfigPath, []byte(tt.firstConfig), 0o644))
+			if tt.secondConfig != "" {
+				require.NoError(t, os.WriteFile(secondConfigPath, []byte(tt.secondConfig), 0o644))
+			}
+
+			// Global variable that we keep reusing for the flags parsing.
+			deploySettingsFromArgs = deployer.NewConfig()
+			deployCmd, _, err := rootCmd.Find([]string{"deploy"})
+			require.NoError(t, err)
+			require.NoError(t, deployCmd.ParseFlags(tt.args))
+
+			spec := deploySettingsFromArgs.Central.Spec
+			customize, ok := spec["customize"].(map[string]any)
+			require.True(t, ok, "customize should be present in spec")
+			envVars, ok := customize["envVars"].([]any)
+			require.True(t, ok, "envVars should be present in customize")
+
+			got := make(map[string]string)
+			for _, item := range envVars {
+				ev := item.(map[string]any)
+				got[ev["name"].(string)] = ev["value"].(string)
+			}
+			assert.Equal(t, tt.expectedEnvVars, got)
+			assert.Equal(t, len(tt.expectedEnvVars), len(envVars),
+				"envVars slice should have no duplicates")
 		})
 	}
 }

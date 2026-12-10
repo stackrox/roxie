@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/stackrox/roxie/internal/helm"
+	"github.com/stackrox/roxie/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -31,6 +33,7 @@ const (
 	operatorSystemNamespace  = "rhacs-operator-system"
 	operatorCentralNamespace = "rhacs-operator-central"
 	operatorSensorNamespace  = "rhacs-operator-sensor"
+	olmControllerNamespace   = "openshift-operator-lifecycle-manager"
 
 	centralNamespace = "acs-central"
 	sensorNamespace  = "acs-sensor"
@@ -38,17 +41,30 @@ const (
 )
 
 var (
-	commonDeployArgs = deployArgsFromEnv()
+	commonArgs       = []string{"--skip-user-config"}
+	commonDeployArgs = append(deployArgsFromEnv(), commonArgs...)
 
 	roxieBinary = "roxie"
 )
 
 func deployArgsFromEnv() []string {
+	// Adding crsIssueRetries here because for some reason it sometimes takes
+	// a really long time until Central's endpoint is happy and accepts
+	// CRS issue requests.
+	// Needs to be debugged separately, why it is taking so long.
+	args := []string{"--set=securedCluster.crsIssueRetries=30"}
 	profile := os.Getenv("ROXIE_RESOURCE_PROFILE")
 	if profile == "" {
 		profile = "small"
 	}
-	return []string{"--resources=" + profile, "--skip-user-config"}
+	args = append(args, "--resources="+profile)
+	return args
+}
+
+func teardownCommandArgs(args ...string) []string {
+	commandArgs := []string{roxieBinary, "teardown"}
+	commandArgs = append(commandArgs, commonArgs...)
+	return append(commandArgs, args...)
 }
 
 func registerClusterDumpAndCleanup(t *testing.T) {
@@ -90,7 +106,8 @@ func teardownAllDeployments() error {
 	// Teardown standard deployments
 	// Teardown "both" components to keep operator running.
 	// This will be improved once the automatic discovery for teardown lands.
-	cmd := exec.CommandContext(ctx, roxieBinary, "teardown", "--skip-user-config", "both")
+	teardownArgs := teardownCommandArgs("both")
+	cmd := exec.CommandContext(ctx, teardownArgs[0], teardownArgs[1:]...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -100,7 +117,8 @@ func teardownAllDeployments() error {
 	// Teardown single-namespace deployments
 	ctx, cancel = context.WithTimeout(context.Background(), teardownTimeout)
 	defer cancel()
-	cmd = exec.CommandContext(ctx, roxieBinary, "teardown", "--skip-user-config", "--single-namespace")
+	teardownArgs = teardownCommandArgs("--single-namespace")
+	cmd = exec.CommandContext(ctx, teardownArgs[0], teardownArgs[1:]...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -116,6 +134,31 @@ func skipUnlessOLM(t *testing.T) {
 	if os.Getenv("SKIP_OLM_TESTS") != "" {
 		t.Skip("SKIP_OLM_TESTS is set")
 	}
+}
+
+// detectClusterType returns the type of the current cluster, as detected by "roxie env".
+func detectClusterType() (types.ClusterType, error) {
+	cmd := exec.Command(roxieBinary, "env")
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("running roxie env: %w", err)
+	}
+
+	for line := range strings.Lines(string(output)) {
+		value, found := strings.CutPrefix(line, "Cluster Type:")
+		if !found {
+			continue
+		}
+		clusterType := strings.TrimSpace(value)
+		for _, ct := range types.AllClusterTypes() {
+			if ct.String() == clusterType {
+				return ct, nil
+			}
+		}
+		return "", fmt.Errorf("unknown cluster type %q in roxie env output", clusterType)
+	}
+	return "", errors.New("no cluster type found in roxie env output")
 }
 
 func requireBinary(name string) error {
@@ -138,7 +181,7 @@ func requireKubeContext() (string, error) {
 	return ctx, nil
 }
 
-func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args ...string) {
+func runCommandPrefixed(t *testing.T, prefix string, timeout time.Duration, env map[string]string, args ...string) error {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -156,16 +199,21 @@ func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args
 
 	// Stream output to both test log and buffers
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &testWriter{t: t, prefix: "[stdout] ", buf: &stdout}
-	cmd.Stderr = &testWriter{t: t, prefix: "[stderr] ", buf: &stderr}
+	cmd.Stdout = &testWriter{t: t, prefix: fmt.Sprintf("[%sstdout] ", prefix), buf: &stdout}
+	cmd.Stderr = &testWriter{t: t, prefix: fmt.Sprintf("[%sstderr] ", prefix), buf: &stderr}
 
 	t.Logf("Running: %s", strings.Join(args, " "))
 
-	err := cmd.Run()
+	return cmd.Run()
+}
+
+func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args ...string) {
+	t.Helper()
+	err := runCommandPrefixed(t, "", timeout, env, args...)
 	if err != nil {
 		t.Fatalf("Command failed: %v", err)
 	}
-	t.Logf("Command completed successfully")
+	t.Log("Command completed successfully")
 }
 
 // testWriter writes to both test log and a buffer
@@ -269,6 +317,7 @@ func verifySecuredClusterInstalled(t *testing.T, namespace string) {
 }
 
 var clusterDumpNamespaces = []string{
+	olmControllerNamespace,
 	operatorSystemNamespace,
 	operatorCentralNamespace,
 	operatorSensorNamespace,
@@ -351,30 +400,89 @@ func runKubectlDump(args ...string) {
 	fmt.Fprintln(os.Stderr)
 }
 
+type containerRestartStatus struct {
+	RestartCount int32 `json:"restartCount"`
+}
+
+type podSummary struct {
+	Metadata struct {
+		Name string `json:"name"`
+	} `json:"metadata"`
+	Status struct {
+		Phase                      string                   `json:"phase"`
+		ContainerStatuses          []containerRestartStatus `json:"containerStatuses"`
+		InitContainerStatuses      []containerRestartStatus `json:"initContainerStatuses"`
+		EphemeralContainerStatuses []containerRestartStatus `json:"ephemeralContainerStatuses"`
+	} `json:"status"`
+}
+
+type podSummaryList struct {
+	Items []podSummary `json:"items"`
+}
+
+func (pod podSummary) restartCount() int32 {
+	var total int32
+	for _, status := range pod.Status.ContainerStatuses {
+		total += status.RestartCount
+	}
+	for _, status := range pod.Status.InitContainerStatuses {
+		total += status.RestartCount
+	}
+	for _, status := range pod.Status.EphemeralContainerStatuses {
+		total += status.RestartCount
+	}
+	return total
+}
+
+func shouldDumpPodLogs(phase string, restartCount int32) bool {
+	return (phase != "Running" && phase != "Succeeded") || restartCount > 0
+}
+
 func dumpLogsForFailingPods(namespace string) {
-	cmd := exec.Command("kubectl", "get", "pods", "-n", namespace,
-		"-o", "jsonpath={range .items[*]}{.metadata.name}{\"\\t\"}{.status.phase}{\"\\n\"}{end}")
+	cmd := exec.Command("kubectl", "get", "pods", "-n", namespace, "-o", "json")
 	output, err := cmd.Output()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[dump] failed to list pods in %s: %v\n", namespace, err)
 		return
 	}
 
-	for line := range strings.SplitSeq(strings.TrimSpace(string(output)), "\n") {
-		if line == "" {
+	var pods podSummaryList
+	if err := json.Unmarshal(output, &pods); err != nil {
+		fmt.Fprintf(os.Stderr, "[dump] failed to parse pods in %s: %v\n", namespace, err)
+		return
+	}
+
+	for _, pod := range pods.Items {
+		restartCount := pod.restartCount()
+		fmt.Fprintf(
+			os.Stderr,
+			"[dump] pod %s/%s (phase=%s, restarts=%d)\n",
+			namespace,
+			pod.Metadata.Name,
+			pod.Status.Phase,
+			restartCount,
+		)
+		if !shouldDumpPodLogs(pod.Status.Phase, restartCount) {
 			continue
 		}
-		parts := strings.SplitN(line, "\t", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		podName, phase := parts[0], parts[1]
-		if phase == "Running" || phase == "Succeeded" {
-			continue
-		}
-		fmt.Fprintf(os.Stderr, "[dump] logs for pod %s/%s (phase=%s):\n", namespace, podName, phase)
-		runKubectlDump("logs", "-n", namespace, podName, "--all-containers", "--tail=100")
-		runKubectlDump("logs", "-n", namespace, podName, "--all-containers", "--previous", "--tail=50")
+		fmt.Fprintf(
+			os.Stderr,
+			"[dump] logs for pod %s/%s (phase=%s):\n",
+			namespace,
+			pod.Metadata.Name,
+			pod.Status.Phase,
+		)
+		runKubectlDump("logs", "-n", namespace, pod.Metadata.Name, "--all-containers", "--tail=100")
+		runKubectlDump(
+			"logs",
+			"-n",
+			namespace,
+			pod.Metadata.Name,
+			"--all-containers",
+			"--previous",
+			"--ignore-errors=true",
+			"--tail=50",
+		)
 	}
 }
 
@@ -407,7 +515,7 @@ func verifyHelmReleaseExists(t *testing.T, ctx context.Context, releaseName, nam
 
 	releases, err := helm.ListByPrefix(ctx, releaseName, namespace)
 	require.NoError(t, err, "listing Helm releases in namespace %s", namespace)
-	if !slices.Contains(releases, releaseName) {
+	if !slices.ContainsFunc(releases, func(r helm.Release) bool { return r.Name == releaseName }) {
 		t.Fatalf("Helm release %s does not exist in namespace %s", releaseName, namespace)
 	}
 }
@@ -417,7 +525,7 @@ func verifyHelmReleaseNotExists(t *testing.T, ctx context.Context, releaseName, 
 
 	releases, err := helm.ListByPrefix(ctx, releaseName, namespace)
 	require.NoError(t, err, "listing Helm releases in namespace %s", namespace)
-	if slices.Contains(releases, releaseName) {
+	if slices.ContainsFunc(releases, func(r helm.Release) bool { return r.Name == releaseName }) {
 		t.Fatalf("Helm release %s already exists in namespace %s", releaseName, namespace)
 	}
 }

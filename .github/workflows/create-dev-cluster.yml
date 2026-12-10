@@ -27,11 +27,11 @@ jobs:
     outputs:
       cluster-name: ${{ inputs.cluster-name }}
     steps:
-      - uses: stackrox/actions/infra/create-cluster@v1.0.48
+      - uses: stackrox/actions/infra/create-cluster@v1.0.51
         with:
           flavor: ${{ inputs.flavor }}
           name: ${{ inputs.cluster-name }}
           args: ${{ inputs.args }}
           lifespan: ${{ inputs.lifespan }}
           wait: true
-          token: ${{ secrets.INFRA_CI_TOKEN }}
+          token: ${{ secrets.INFRA_TOKEN }}

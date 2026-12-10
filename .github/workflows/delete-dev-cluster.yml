@@ -11,10 +11,10 @@ jobs:
   delete-dev-cluster:
     runs-on: ubuntu-latest
     env:
-      INFRA_TOKEN: ${{ secrets.INFRA_CI_TOKEN }}
+      INFRA_TOKEN: ${{ secrets.INFRA_TOKEN }}
     steps:
       - name: Install infractl
-        uses: stackrox/actions/infra/install-infractl@v1.0.48
+        uses: stackrox/actions/infra/install-infractl@v1.0.51
 
       - name: Delete cluster
         run: |

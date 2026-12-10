@@ -612,7 +612,7 @@ func (d *Deployer) waitForComponentReady(ctx context.Context, comp component.Com
 	}()
 
 	// Show progress while waiting for the wait-goroutine above to terminate.
-	seenDeployments := make(map[string]string)
+	seenDeployments := make(map[string]deploymentProgress)
 	seenPods := make(map[string]string)
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
