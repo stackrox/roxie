@@ -41,6 +41,14 @@ const (
 	sharedNamespace  = "stackrox"
 )
 
+// pingCentralScript is a shell script meant to be run inside 'roxie shell'. It verifies that
+// Central is reachable at $API_ENDPOINT, validating Central's TLS certificate against
+// $ROX_CA_CERT_FILE, and prints $API_ENDPOINT to stdout.
+const pingCentralScript = `set -eu
+curl -fsS -o /dev/null --cacert "$ROX_CA_CERT_FILE" \
+  --connect-to "central.stackrox.svc:443:$API_ENDPOINT" https://central.stackrox.svc/v1/ping
+echo "$API_ENDPOINT"`
+
 var (
 	commonArgs       = []string{"--skip-user-config"}
 	commonDeployArgs = append(deployArgsFromEnv(), commonArgs...)
