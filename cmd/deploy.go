@@ -354,7 +354,7 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 		d.WaitForCentral(5 * time.Minute)
 	}
 
-	// The on-cluster manifest is lifecylce-aligned with Central.
+	// The on-cluster manifest is lifecycle-aligned with Central.
 	if components.IncludesCentral() {
 		roxieEnv := roxieenv.AssembleRoxieEnvironment(d.GetCentralDeploymentInfo())
 		m := manifest.NewManifest(roxieEnv, deploySettings)
