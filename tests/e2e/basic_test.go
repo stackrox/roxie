@@ -4,15 +4,14 @@
 package e2e
 
 import (
-	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -83,15 +82,84 @@ func TestDetachedPortForwarding(t *testing.T) {
 	t.Log("=== Cleaning up ===")
 	runCommand(t, teardownTimeout, env, teardownCommandArgs("central")...)
 
-	// We can't use kill(pid, 0) because CI containers often lack a proper init to reap
-	// zombies, causing the check to pass for dead processes. Binding to the
-	// port works because even zombies release their file descriptors.
-	assert.Eventually(t, func() bool {
-		ln, err := net.Listen("tcp", endpoint)
-		if err != nil {
-			return false
-		}
-		ln.Close()
-		return true
-	}, 10*time.Second, 200*time.Millisecond, "Port-forward port %s should be free after teardown", endpoint)
+	waitForPortFree(t, endpoint)
+}
+
+// TestShellRecreatesPortForwarding verifies that 'roxie shell' re-creates the port-forwarding
+// for a Central deployed without exposure, after the port-forward started by 'roxie deploy' is
+// gone. This is checked both for 'roxie shell -- <cmd>' (port-forward lives as long as the
+// command) and for 'roxie shell --eval' (detached port-forward, which 'roxie teardown' must
+// clean up).
+func TestShellRecreatesPortForwarding(t *testing.T) {
+	registerClusterDumpAndCleanup(t)
+
+	tempDir := t.TempDir()
+	envrcPath := filepath.Join(tempDir, ".envrc.deploy")
+
+	// Deliberately not passing --port-forwarding: port-forwarding shall be enabled
+	// implicitly because Central is not exposed.
+	t.Log("=== Deploying central without exposure ===")
+	args := append([]string{
+		roxieBinary,
+		"deploy",
+		"--early-readiness",
+		"central",
+		"--exposure=none",
+		"--envrc=" + envrcPath,
+		"--set=central.spec.scannerV4.scannerComponent=Disabled",
+	},
+		commonDeployArgs...)
+	runCommand(t, deployTimeout, nil, args...)
+
+	deployEnv := loadEnvrcFile(t, envrcPath)
+	deployPID := requirePortForwardPID(t, deployEnv)
+	deployEndpoint := deployEnv["API_ENDPOINT"]
+	require.True(t, strings.HasPrefix(deployEndpoint, "127.0.0.1:"),
+		"Expected localhost endpoint after deploy, got: %s", deployEndpoint)
+
+	t.Logf("=== Killing port-forward started by deploy (PID %d) ===", deployPID)
+	require.NoError(t, syscall.Kill(deployPID, syscall.SIGTERM), "Failed to kill port-forward process %d", deployPID)
+	waitForPortFree(t, deployEndpoint)
+
+	t.Log("=== Running a command via roxie shell to verify port-forwarding on the fly ===")
+	shellCmdArgs := append([]string{roxieBinary, "shell"}, commonArgs...)
+	shellCmdArgs = append(shellCmdArgs, "--", "sh", "-c", pingCentralScript)
+	shellCmdOutput := strings.TrimSpace(runCommandWithOutput(t, 2*time.Minute, nil, shellCmdArgs...))
+	// The script prints the endpoint as its last line.
+	shellCmdEndpoint := shellCmdOutput[strings.LastIndex(shellCmdOutput, "\n")+1:]
+	require.True(t, strings.HasPrefix(shellCmdEndpoint, "127.0.0.1:"),
+		"Expected localhost endpoint in roxie shell, got: %q", shellCmdEndpoint)
+	// Without --eval, roxie shell must stop its port-forward once the command has exited.
+	waitForPortFree(t, shellCmdEndpoint)
+
+	t.Log("=== Running roxie shell --eval to re-create port-forwarding ===")
+	shellArgs := append([]string{roxieBinary, "shell", "--eval"}, commonArgs...)
+	exports := runCommandWithOutput(t, 2*time.Minute, nil, shellArgs...)
+	shellEnvrcPath := filepath.Join(tempDir, ".envrc.shell")
+	require.NoError(t, os.WriteFile(shellEnvrcPath, []byte(exports), 0o600), "Failed to write shell exports")
+	shellEnv := loadEnvrcFile(t, shellEnvrcPath)
+
+	shellPID := requirePortForwardPID(t, shellEnv)
+	shellEndpoint := shellEnv["API_ENDPOINT"]
+	require.True(t, strings.HasPrefix(shellEndpoint, "127.0.0.1:"),
+		"Expected localhost endpoint from roxie shell, got: %s", shellEndpoint)
+	caCertFile, ok := shellEnv["ROX_CA_CERT_FILE"]
+	require.True(t, ok, "ROX_CA_CERT_FILE not exported by roxie shell")
+	t.Logf("roxie shell started port-forward with PID %d at %s", shellPID, shellEndpoint)
+
+	testCentralAPI(t, shellEndpoint, caCertFile)
+
+	// Teardown is expected to kill the port-forward referenced by ROXIE_PORT_FORWARD_PID.
+	t.Log("=== Tearing down central ===")
+	runCommand(t, teardownTimeout, shellEnv, teardownCommandArgs("central")...)
+	waitForPortFree(t, shellEndpoint)
+}
+
+func requirePortForwardPID(t *testing.T, env map[string]string) int {
+	t.Helper()
+	pidStr, ok := env["ROXIE_PORT_FORWARD_PID"]
+	require.True(t, ok, "ROXIE_PORT_FORWARD_PID not set")
+	pid, err := strconv.Atoi(pidStr)
+	require.NoError(t, err, "ROXIE_PORT_FORWARD_PID is not a valid integer: %s", pidStr)
+	return pid
 }

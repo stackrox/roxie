@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -39,6 +40,14 @@ const (
 	sensorNamespace  = "acs-sensor"
 	sharedNamespace  = "stackrox"
 )
+
+// pingCentralScript is a shell script meant to be run inside 'roxie shell'. It verifies that
+// Central is reachable at $API_ENDPOINT, validating Central's TLS certificate against
+// $ROX_CA_CERT_FILE, and prints $API_ENDPOINT to stdout.
+const pingCentralScript = `set -eu
+curl -fsS -o /dev/null --cacert "$ROX_CA_CERT_FILE" \
+  --connect-to "central.stackrox.svc:443:$API_ENDPOINT" https://central.stackrox.svc/v1/ping
+echo "$API_ENDPOINT"`
 
 var (
 	commonArgs       = []string{"--skip-user-config"}
@@ -183,6 +192,14 @@ func requireKubeContext() (string, error) {
 
 func runCommandPrefixed(t *testing.T, prefix string, timeout time.Duration, env map[string]string, args ...string) error {
 	t.Helper()
+	_, err := runCommandPrefixedWithOutput(t, prefix, timeout, env, args...)
+	return err
+}
+
+// runCommandPrefixedWithOutput is like runCommandPrefixed, but additionally returns the
+// command's stdout.
+func runCommandPrefixedWithOutput(t *testing.T, prefix string, timeout time.Duration, env map[string]string, args ...string) (string, error) {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -204,7 +221,8 @@ func runCommandPrefixed(t *testing.T, prefix string, timeout time.Duration, env 
 
 	t.Logf("Running: %s", strings.Join(args, " "))
 
-	return cmd.Run()
+	err := cmd.Run()
+	return stdout.String(), err
 }
 
 func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args ...string) {
@@ -214,6 +232,35 @@ func runCommand(t *testing.T, timeout time.Duration, env map[string]string, args
 		t.Fatalf("Command failed: %v", err)
 	}
 	t.Log("Command completed successfully")
+}
+
+// runCommandWithOutput runs the given command, fails the test if it fails and returns its stdout.
+func runCommandWithOutput(t *testing.T, timeout time.Duration, env map[string]string, args ...string) string {
+	t.Helper()
+	stdout, err := runCommandPrefixedWithOutput(t, "", timeout, env, args...)
+	if err != nil {
+		t.Fatalf("Command failed: %v", err)
+	}
+	t.Log("Command completed successfully")
+	return stdout
+}
+
+// waitForPortFree asserts that the given local endpoint (host:port) becomes bindable,
+// i.e. that the process which was listening on it (e.g. a port-forward) is gone.
+//
+// We can't use kill(pid, 0) because CI containers often lack a proper init to reap
+// zombies, causing the check to pass for dead processes. Binding to the
+// port works because even zombies release their file descriptors.
+func waitForPortFree(t *testing.T, endpoint string) {
+	t.Helper()
+	assert.Eventually(t, func() bool {
+		ln, err := net.Listen("tcp", endpoint)
+		if err != nil {
+			return false
+		}
+		ln.Close()
+		return true
+	}, 10*time.Second, 200*time.Millisecond, "Port %s should be free", endpoint)
 }
 
 // testWriter writes to both test log and a buffer

@@ -850,3 +850,51 @@ func TestComputeDeployContextTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigureConfig_PortForwardingDefault(t *testing.T) {
+	tests := map[string]struct {
+		clusterType    types.ClusterType
+		exposure       *types.Exposure
+		portForwarding *bool
+		want           bool
+	}{
+		"local cluster defaults to port-forwarding": {
+			clusterType: types.ClusterTypeKind,
+			want:        true,
+		},
+		"load balancer cluster defaults to no port-forwarding": {
+			clusterType: types.ClusterTypeGKE,
+			want:        false,
+		},
+		"load balancer cluster without exposure enables port-forwarding": {
+			clusterType: types.ClusterTypeGKE,
+			exposure:    new(types.ExposureNone),
+			want:        true,
+		},
+		"unknown cluster type defaults to port-forwarding": {
+			clusterType: types.ClusterTypeUnknown,
+			want:        true,
+		},
+		"explicitly disabled port-forwarding is respected": {
+			clusterType:    types.ClusterTypeKind,
+			portForwarding: new(false),
+			want:           false,
+		},
+		"explicitly enabled port-forwarding is respected with exposure": {
+			clusterType:    types.ClusterTypeGKE,
+			portForwarding: new(true),
+			want:           true,
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var cfg deployer.Config
+			cfg.Roxie.ClusterType = tc.clusterType
+			cfg.Central.Exposure = tc.exposure
+			cfg.Central.PortForwarding = tc.portForwarding
+
+			require.NoError(t, configureConfig(component.Operator, &cfg))
+			assert.Equal(t, tc.want, cfg.Central.PortForwardingEnabled())
+		})
+	}
+}
