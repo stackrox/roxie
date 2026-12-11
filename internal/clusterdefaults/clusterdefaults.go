@@ -6,7 +6,6 @@ import (
 	"dario.cat/mergo"
 	"github.com/stackrox/roxie/internal/deployer"
 	"github.com/stackrox/roxie/internal/types"
-	"k8s.io/utils/ptr"
 )
 
 // ApplyClusterDefaults detects the cluster type and applies appropriate defaults to the
@@ -48,16 +47,14 @@ func getDefaultsForClusterType(clusterType types.ClusterType) *deployer.Config {
 	case clusterType.IsLocal():
 		return &deployer.Config{
 			Central: deployer.CentralConfig{
-				Exposure:       ptr.To(types.ExposureNone),
-				PortForwarding: ptr.To(true),
+				Exposure: new(types.ExposureNone),
 			},
 		}
 
 	case clusterType.SupportsLoadBalancer():
 		return &deployer.Config{
 			Central: deployer.CentralConfig{
-				Exposure:       ptr.To(types.ExposureLoadBalancer),
-				PortForwarding: ptr.To(false),
+				Exposure: new(types.ExposureLoadBalancer),
 			},
 		}
 
