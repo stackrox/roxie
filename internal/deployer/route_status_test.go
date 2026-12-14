@@ -9,31 +9,28 @@ import (
 )
 
 func TestRouteStatusParse(t *testing.T) {
-	admittedJSON := `
-	{
-		"spec": {
-			"host": "central-acs-central.apps-crc.testing"
-		},
-		"status": {
-			"ingress": [{
-				"host": "central-acs-central.apps-crc.testing",
-				"conditions": [{
-					"type": "Admitted",
-					"status": "True",
-					"lastTransitionTime": "x"
-				}]
-			}]
-		}
-	}`
-
 	cases := map[string]struct {
 		raw      string
 		host     string
 		admitted bool
 	}{
 		"matching admitted ingress": {
-			raw:      admittedJSON,
-			host:     "central-acs-central.apps-crc.testing",
+			raw: `{
+				"spec": {
+					"host": "h1"
+				},
+				"status": {
+					"ingress": [{
+						"host": "h1",
+						"conditions": [{
+							"type": "Admitted",
+							"status": "True",
+							"lastTransitionTime": "x"
+						}]
+					}]
+				}
+			}`,
+			host:     "h1",
 			admitted: true,
 		},
 		"host mismatching ingress": {
