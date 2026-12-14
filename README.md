@@ -130,6 +130,30 @@ Similarly, the deployment(s) can be torn down using:
 ./bin/roxie teardown [ <component> ]
 ```
 
+### Using upstream images (external contributors)
+
+By default, roxie pulls images from `quay.io/rhacs-eng`, which is **not** a public repository.
+External contributors who want to use roxie for easy StackRox deployments — or ACS engineers who
+want to use upstream images — can point roxie at the public `quay.io/stackrox-io` registry using
+the following roxie config:
+
+```yaml
+roxie:
+  imageRegistry: quay.io/stackrox-io
+```
+
+Alternatively, the registry can be set directly on the command line:
+
+```bash
+roxie deploy -t 4.11.0 --set roxie.imageRegistry=quay.io/stackrox-io
+```
+
+This setting can be persisted in your default roxie config, so that it applies to every invocation:
+* Linux: `$XDG_CONFIG_HOME/roxie/config.yaml`, or `~/.config/roxie/config.yaml` if `XDG_CONFIG_HOME` is unset
+* macOS: `~/Library/Application Support/roxie/config.yaml`
+
+The location can be overridden by setting the `ROXIE_USER_CONFIG_PATH` environment variable.
+
 ### Multi-cluster deployments
 
 roxie supports hub + spoke architectures where Central and SecuredCluster run on separate clusters.
