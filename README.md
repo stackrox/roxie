@@ -149,8 +149,10 @@ roxie deploy -t 4.11.0 --set roxie.imageRegistry=quay.io/stackrox-io
 ```
 
 This setting can be persisted in your default roxie config, so that it applies to every invocation:
-* Linux: `~/.config/roxie/config.yaml`
+* Linux: `$XDG_CONFIG_HOME/roxie/config.yaml`, or `~/.config/roxie/config.yaml` if `XDG_CONFIG_HOME` is unset
 * macOS: `~/Library/Application Support/roxie/config.yaml`
+
+The location can be overridden by setting the `ROXIE_USER_CONFIG_PATH` environment variable.
 
 ### Multi-cluster deployments
 
