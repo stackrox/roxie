@@ -42,20 +42,7 @@ func TestDeployBothSimple(t *testing.T) {
 	runCommand(t, deployTimeout*2, nil, args...)
 
 	if routeExposure {
-		t.Log("Verifying Central is exposed via the admitted route")
-		env := loadEnvrcFile(t, envrcPath)
-		endpoint, ok := env["API_ENDPOINT"]
-		require.True(t, ok, "API_ENDPOINT not set in envrc")
-
-		routeHost := runKubectlOutput(t, "get", "route", "central", "-n", centralNamespace,
-			"-o", "jsonpath={.spec.host}")
-		require.NotEmpty(t, routeHost, "Route central has no host")
-		require.Equal(t, routeHost+":443", endpoint,
-			"Central endpoint must be the route host")
-
-		admitted := runKubectlOutput(t, "get", "route", "central", "-n", centralNamespace,
-			"-o", `jsonpath={.status.ingress[?(@.host=="`+routeHost+`")].conditions[?(@.type=="Admitted")].status}`)
-		require.Equal(t, "True", admitted, "Route central must be admitted for host %s", routeHost)
+		verifyRouteExposure(t, envrcPath)
 	}
 
 	// Verify namespaces exist and have managed-by labels
