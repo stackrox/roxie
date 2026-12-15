@@ -22,8 +22,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeKind,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureNone),
-					PortForwarding: ptr.To(true),
+					Exposure: ptr.To(types.ExposureNone),
 				},
 			},
 		},
@@ -32,8 +31,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeKind,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureNone),
-					PortForwarding: ptr.To(true),
+					Exposure: ptr.To(types.ExposureNone),
 				},
 			},
 		},
@@ -42,8 +40,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeKind,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureNone),
-					PortForwarding: ptr.To(true),
+					Exposure: ptr.To(types.ExposureNone),
 				},
 			},
 		},
@@ -57,8 +54,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeMinikube,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureNone),
-					PortForwarding: ptr.To(true),
+					Exposure: ptr.To(types.ExposureNone),
 				},
 			},
 		},
@@ -67,8 +63,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeCRC,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureNone),
-					PortForwarding: ptr.To(true),
+					Exposure: ptr.To(types.ExposureNone),
 				},
 			},
 		},
@@ -77,8 +72,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeInfraGKE,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureLoadBalancer),
-					PortForwarding: ptr.To(false),
+					Exposure: ptr.To(types.ExposureLoadBalancer),
 				},
 			},
 		},
@@ -87,8 +81,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeGKE,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureLoadBalancer),
-					PortForwarding: ptr.To(false),
+					Exposure: ptr.To(types.ExposureLoadBalancer),
 				},
 			},
 		},
@@ -97,8 +90,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeInfraOpenShift4,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       ptr.To(types.ExposureLoadBalancer),
-					PortForwarding: ptr.To(false),
+					Exposure: ptr.To(types.ExposureLoadBalancer),
 				},
 			},
 		},
@@ -107,8 +99,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeAKS,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       new(types.ExposureLoadBalancer),
-					PortForwarding: new(false),
+					Exposure: new(types.ExposureLoadBalancer),
 				},
 			},
 		},
@@ -117,8 +108,7 @@ func TestClusterDefaults(t *testing.T) {
 			clusterType: types.ClusterTypeEKS,
 			wantConfig: deployer.Config{
 				Central: deployer.CentralConfig{
-					Exposure:       new(types.ExposureLoadBalancer),
-					PortForwarding: new(false),
+					Exposure: new(types.ExposureLoadBalancer),
 				},
 			},
 		},

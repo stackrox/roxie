@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stackrox/roxie/internal/deployer"
 	"github.com/stackrox/roxie/internal/env"
 	"github.com/stackrox/roxie/internal/k8s"
 	log "github.com/stackrox/roxie/internal/logger"
@@ -77,9 +78,15 @@ func runShell(args []string) error {
 		return fmt.Errorf("failed to load roxie manifest: %w", err)
 	}
 	log.Dim("roxie manifest loaded")
-	configBase := m.Config
 
-	config, err := assembleConfigForCommand(&configBase, deploySettingsFromArgs, skipUserConfig)
+	// Seed the merge pipeline with the fields the manifest persists (HAProxy,
+	// Exposure and PortForwarding), so they are overridable by user config and CLI
+	// args while still defaulting to what was deployed.
+	var base deployer.Config
+	base.Roxie.HAProxy = m.HAProxy
+	base.Central.Exposure = m.Exposure
+	base.Central.PortForwarding = m.PortForwarding
+	config, err := assembleConfigForCommand(&base, deploySettingsFromArgs, skipUserConfig)
 	if err != nil {
 		return err
 	}
@@ -102,14 +109,14 @@ func runShell(args []string) error {
 	if config.Central.PortForwardingEnabled() {
 		portForwarder := portforward.New(k8s.GetKubectl())
 		if evalMode {
-			endpoint, pid, err := portForwarder.StartDetached(config.Central.Namespace, "central", 443, 8443)
+			endpoint, pid, err := portForwarder.StartDetached(centralDeploymentInfo.Namespace, "central", 443, 8443)
 			if err != nil {
 				return fmt.Errorf("failed to start port-forward: %w", err)
 			}
 			centralDeploymentInfo.Endpoint = endpoint
 			portForwardPID = pid
 		} else {
-			endpoint, err := portForwarder.Start(config.Central.Namespace, "central", 443, 8443)
+			endpoint, err := portForwarder.Start(centralDeploymentInfo.Namespace, "central", 443, 8443)
 			if err != nil {
 				return fmt.Errorf("failed to start port-forward: %w", err)
 			}

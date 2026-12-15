@@ -1168,6 +1168,7 @@ func (d *Deployer) PrintSecuredClusterDeploymentSummary() {
 
 func (d *Deployer) GetCentralDeploymentInfo() types.CentralDeploymentInfo {
 	return types.CentralDeploymentInfo{
+		Namespace:   d.config.Central.Namespace,
 		Endpoint:    d.centralEndpoint,
 		Username:    AdminUsername,
 		Password:    d.centralPassword,
