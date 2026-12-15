@@ -33,14 +33,12 @@ func TestDeployBothSimple(t *testing.T) {
 	clusterType, err := detectClusterType()
 	require.NoError(t, err, "Failed to detect cluster type")
 	routeExposure := clusterType.IsOpenShift()
-	var exposureArgs []string
-	if routeExposure {
-		exposureArgs = []string{"--exposure=route"}
-	}
 
 	t.Log("=== Deploying both components together ===")
 	args := append([]string{roxieBinary, "deploy", "--early-readiness", "both", "--envrc", envrcPath}, commonDeployArgs...)
-	args = append(args, exposureArgs...)
+	if routeExposure {
+		args = append(args, "--exposure=route")
+	}
 	runCommand(t, deployTimeout*2, nil, args...)
 
 	if routeExposure {
