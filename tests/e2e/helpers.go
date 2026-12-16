@@ -389,6 +389,35 @@ func dumpOLMResources() {
 	runKubectlDump("describe", "operatorgroups.operators.coreos.com", "-n", operatorSystemNamespace)
 }
 
+// verifyRouteExposure asserts that Central's endpoint in the given envrc file
+// is the admitted route's hostname.
+func verifyRouteExposure(t *testing.T, envrcPath string) {
+	t.Helper()
+	t.Log("Verifying Central is exposed via the admitted route")
+	env := loadEnvrcFile(t, envrcPath)
+	endpoint, ok := env["API_ENDPOINT"]
+	require.True(t, ok, "API_ENDPOINT not set in envrc")
+
+	routeHost := runKubectlOutput(t, "get", "route", "central", "-n", centralNamespace,
+		"-o", "jsonpath={.spec.host}")
+	require.NotEmpty(t, routeHost, "Route central has no host")
+	require.Equal(t, routeHost+":443", endpoint,
+		"Central endpoint must be the route host")
+
+	admitted := runKubectlOutput(t, "get", "route", "central", "-n", centralNamespace,
+		"-o", `jsonpath={.status.ingress[?(@.host=="`+routeHost+`")].conditions[?(@.type=="Admitted")].status}`)
+	require.Equal(t, "True", admitted, "Route central must be admitted for host %s", routeHost)
+}
+
+// runKubectlOutput runs kubectl with the given args and returns its trimmed
+// stdout, failing the test on error.
+func runKubectlOutput(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("kubectl", args...).Output()
+	require.NoError(t, err, "kubectl %s", strings.Join(args, " "))
+	return strings.TrimSpace(string(out))
+}
+
 func runKubectlDump(args ...string) {
 	fmt.Fprintf(os.Stderr, "## kubectl %s\n", strings.Join(args, " "))
 	cmd := exec.Command("kubectl", args...)

@@ -28,9 +28,22 @@ func TestDeployBothSimple(t *testing.T) {
 	envrcPath := envrcFile.Name()
 	envrcFile.Close()
 
+	// On OpenShift, deploy Central through route exposure: the mode CI
+	// clusters of the stackrox deployments use, so keep it covered here.
+	clusterType, err := detectClusterType()
+	require.NoError(t, err, "Failed to detect cluster type")
+	routeExposure := clusterType.IsOpenShift()
+
 	t.Log("=== Deploying both components together ===")
 	args := append([]string{roxieBinary, "deploy", "--early-readiness", "both", "--envrc", envrcPath}, commonDeployArgs...)
+	if routeExposure {
+		args = append(args, "--exposure=route")
+	}
 	runCommand(t, deployTimeout*2, nil, args...)
+
+	if routeExposure {
+		verifyRouteExposure(t, envrcPath)
+	}
 
 	// Verify namespaces exist and have managed-by labels
 	t.Log("Verifying namespace: acs-central")
